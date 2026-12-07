@@ -35,11 +35,8 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
 
-      - name: Build Worker kernel assets
-        run: npm run build:worker
-
-      - name: Build CLI and embedded edge-relay assets
-        run: npm run build -w @cfpilot/cli
+      - name: Build project assets
+        run: npm run build
 
       - name: Build Docker-specific Linux ARM64 binary
         run: node scripts/build-desktop.mjs --only linux/arm64
@@ -68,8 +65,6 @@ jobs:
         run: |
           VERSION="$(node -p "require('./package.json').version")"
           OWNER="${GITHUB_REPOSITORY_OWNER,,}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/$OWNER/cfpilot" >> "$GITHUB_OUTPUT"
           echo "tag=ghcr.io/$OWNER/cfpilot:arm64-test-$VERSION" >> "$GITHUB_OUTPUT"
           echo "Building ghcr.io/$OWNER/cfpilot:arm64-test-$VERSION"
 
