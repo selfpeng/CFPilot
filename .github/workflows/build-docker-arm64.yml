@@ -1,0 +1,101 @@
+name: Build CFPilot Docker ARM64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: cfpilot-docker-arm64
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and publish ARM64 image
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: packages/desktop/go.mod
+          cache: true
+          cache-dependency-path: packages/desktop/go.sum
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Build Worker kernel assets
+        run: npm run build:worker
+
+      - name: Build CLI and embedded edge-relay assets
+        run: npm run build -w @cfpilot/cli
+
+      - name: Build Docker-specific Linux ARM64 binary
+        run: node scripts/build-desktop.mjs --only linux/arm64
+
+      - name: Verify static ARM64 executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN=docker/dist/arm64/cfpilot
+          test -s "$BIN"
+          file "$BIN"
+          readelf -h "$BIN" | grep -E 'Machine:.*AArch64'
+          if readelf -l "$BIN" | grep -q 'INTERP'; then
+            echo "::error::ARM64 binary contains an ELF interpreter; expected a static executable."
+            exit 1
+          fi
+          if readelf -d "$BIN" 2>&1 | grep -q 'NEEDED'; then
+            echo "::error::ARM64 binary has dynamic library dependencies."
+            exit 1
+          fi
+          echo "Static AArch64 executable verified."
+
+      - name: Read image version
+        id: image
+        shell: bash
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/$OWNER/cfpilot" >> "$GITHUB_OUTPUT"
+          echo "tag=ghcr.io/$OWNER/cfpilot:arm64-test-$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building ghcr.io/$OWNER/cfpilot:arm64-test-$VERSION"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ARM64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./docker
+          file: ./docker/Dockerfile
+          platforms: linux/arm64
+          build-args: |
+            TARGETARCH=arm64
+          push: true
+          tags: ${{ steps.image.outputs.tag }}
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
