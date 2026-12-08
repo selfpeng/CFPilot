@@ -1,0 +1,74 @@
+name: CFPilot ARM64 Docker Test
+
+on:
+  push:
+    branches:
+      - fix/arm64-docker-v0.80.0
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-arm64-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27'
+          cache-dependency-path: packages/desktop/go.sum
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build worker core
+        run: npm run build -w @cfpilot/worker-core
+
+      - name: Build and stage ARM64 Docker binary
+        run: node scripts/build-desktop.mjs --only linux/arm64
+
+      - name: Verify staged ELF architecture
+        run: |
+          set -euo pipefail
+          BIN=docker/dist/arm64/cfpilot
+          test -s "$BIN"
+          readelf -h "$BIN"
+          MACHINE="$(readelf -h "$BIN" | awk -F: '/Machine:/ {gsub(/^[ \t]+/, "", $2); print $2}')"
+          case "$MACHINE" in
+            AArch64) echo "ELF 架构确认：$MACHINE" ;;
+            *) echo "::error::预期 AArch64，实际为 $MACHINE"; exit 1 ;;
+          esac
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ARM64 test image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./docker
+          file: ./docker/Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/cfpilot:arm64-test-0.80.0
