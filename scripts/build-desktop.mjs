@@ -795,8 +795,30 @@ function stageDocker(t) {
     }
   )
   assertFullyStatic(outPath)
+  assertElfArchitecture(outPath, t.goarch)
   const mb = (statSync(outPath).size / 1024 / 1024).toFixed(2)
   console.log(`[desktop] 📦 容器暂存 → docker/dist/${t.goarch}/cfpilot (${mb} MB，静态)`)
+}
+
+/**
+ * 校验 ELF 目标架构，避免将错误架构的程序暂存进 Docker 构建目录。
+ * ELF64 little-endian e_machine：EM_X86_64=62，EM_AARCH64=183。
+ */
+function assertElfArchitecture(path, goarch) {
+  const buf = readFileSync(path)
+  const expected = { amd64: 62, arm64: 183 }[goarch]
+  if (!expected || buf.length < 20 ||
+      buf[0] !== 0x7f || buf.toString('latin1', 1, 4) !== 'ELF' ||
+      buf[4] !== 2 || buf[5] !== 1) {
+    console.error(`[desktop] ❌ ${path} 不是有效的 ELF64 little-endian 文件`)
+    process.exit(1)
+  }
+  const actual = buf.readUInt16LE(18)
+  if (actual !== expected) {
+    console.error(`[desktop] ❌ ${path} 架构错误：GOARCH=${goarch}, e_machine=${actual}, 期望=${expected}`)
+    process.exit(1)
+  }
+  console.log(`[desktop] ✅ ELF 架构正确：${goarch}（e_machine=${actual}）`)
 }
 
 /**
