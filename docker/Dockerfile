@@ -32,11 +32,17 @@ RUN apk add --no-cache ca-certificates tzdata && \
     addgroup -g 10001 -S cfpilot && \
     adduser -u 10001 -S -G cfpilot -h /app cfpilot
 
-# TARGETARCH 由 buildx 自动注入（amd64 / arm64 / …）。
-# 声明默认值是为了兼容不带 buildx 的经典构建器 —— 那时按 amd64 处理。
-ARG TARGETARCH=amd64
+# TARGETARCH 是 BuildKit/buildx 自动提供的目标架构参数。
+# 不设置默认值：缺少 BuildKit 架构信息时应直接失败，不能静默回退到 amd64。
+ARG TARGETARCH
 COPY dist/${TARGETARCH}/cfpilot /usr/local/bin/cfpilot
-RUN chmod 0755 /usr/local/bin/cfpilot
+RUN set -eu; \
+    chmod 0755 /usr/local/bin/cfpilot; \
+    set -- $(od -An -tu1 -j18 -N2 /usr/local/bin/cfpilot); \
+    case "${TARGETARCH}:$1:$2" in \
+      amd64:62:0|arm64:183:0) echo "ELF 架构校验通过：${TARGETARCH}" ;; \
+      *) echo >&2 "ELF 架构不匹配：TARGETARCH=${TARGETARCH}, e_machine=$1:$2"; exit 1 ;; \
+    esac
 
 # ─────────────────────────────────────────────────────────────
 # 安全姿态
