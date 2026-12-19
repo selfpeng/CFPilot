@@ -125,7 +125,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ARCH_OS="$(docker buildx imagetools inspect --format '{{.Image.Architecture}}/{{.Image.Os}}' "${{ steps.image.outputs.tag }}")"
+          ARCH_OS="$(docker buildx imagetools inspect --format '{{.Image.Architecture}}/{{.Image.OS}}' "${{ steps.image.outputs.tag }}")"
           echo "Published image platform: $ARCH_OS"
           test "$ARCH_OS" = "arm64/linux"
           echo "Published image architecture verified: linux/arm64."
