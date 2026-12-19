@@ -125,6 +125,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker buildx imagetools inspect "${{ steps.image.outputs.tag }}" | tee /tmp/cfpilot-image-manifest.txt
-          grep -q 'linux/arm64' /tmp/cfpilot-image-manifest.txt
-          echo "Published image manifest includes linux/arm64."
+          ARCH_OS="$(docker buildx imagetools inspect --format '{{.Image.Architecture}}/{{.Image.Os}}' "${{ steps.image.outputs.tag }}")"
+          echo "Published image platform: $ARCH_OS"
+          test "$ARCH_OS" = "arm64/linux"
+          echo "Published image architecture verified: linux/arm64."
